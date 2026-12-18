@@ -38,6 +38,7 @@ import {
 } from './reserve-report-num.mjs';
 import { TokenAccumulator, formatBreakdown, normalizeOpenAIUsage } from './utils/token-tracker.mjs';
 import { buildBudgetedPrompt } from './lib/context-budget.mjs';
+import { startJobkitObservation } from './lib/langfuse-metadata.mjs';
 
 const tracker = new TokenAccumulator();
 tracker.recordZeroToken('scan');
@@ -406,6 +407,7 @@ const headers = { 'Content-Type': 'application/json' };
 if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
 
 let evaluationText;
+const observe = startJobkitObservation('job-evaluate', modelName);
 try {
   // Streaming (SSE): llama.cpp/Unsloth brauchen bei langen Generationen den
   // sofortigen Header; Non-Streaming läuft in Node/undici in den 5-Minuten-
@@ -426,6 +428,7 @@ try {
   });
 
   if (!res.ok) {
+    await observe(false);
     const body = await res.text();
     console.error(`❌  API error: HTTP ${res.status}`);
     console.error(`    ${body.slice(0, 300)}`);
@@ -469,10 +472,13 @@ try {
   if (thinkOpen) parts.push('\n</think>\n');
   evaluationText = parts.join('').trim();
   if (!evaluationText) {
+    await observe(false);
     console.error('❌  The endpoint returned an empty response.');
     process.exit(1);
   }
+  await observe(true);
 } catch (err) {
+  await observe(false);
   if (err.name === 'TimeoutError') {
     console.error(`❌  Request timed out after ${Math.round(timeoutMs / 1000)}s.`);
     console.error(`    Try a smaller/faster model, or increase OPENAI_TIMEOUT_MS.`);

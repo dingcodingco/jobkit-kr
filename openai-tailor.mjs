@@ -21,6 +21,7 @@ import { join, dirname, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { getCareerOpsRoot } from './path-resolver.mjs';
 import * as yaml from 'js-yaml';
+import { startJobkitObservation } from './lib/langfuse-metadata.mjs';
 
 try {
   const { config } = await import('dotenv');
@@ -275,6 +276,7 @@ const headers = { 'Content-Type': 'application/json' };
 if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
 
 let tailoredHtml;
+const observe = startJobkitObservation('cv-tailor', modelName);
 try {
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -292,6 +294,7 @@ try {
   });
 
   if (!res.ok) {
+    await observe(false);
     const body = await res.text();
     console.error(`❌  API error: HTTP ${res.status}`);
     console.error(`    ${body.slice(0, 300)}`);
@@ -301,10 +304,13 @@ try {
   const data = await res.json();
   tailoredHtml = data.choices?.[0]?.message?.content?.trim();
   if (!tailoredHtml) {
+    await observe(false, data.usage);
     console.error('❌  The endpoint returned an empty response.');
     process.exit(1);
   }
+  await observe(true, data.usage);
 } catch (err) {
+  await observe(false);
   console.error(`❌  API call failed: ${err.message}`);
   process.exit(1);
 }
